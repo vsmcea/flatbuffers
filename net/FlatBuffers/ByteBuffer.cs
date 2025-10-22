@@ -245,35 +245,61 @@ namespace Google.FlatBuffers
 #endif
 
         // Get a portion of the buffer casted into an array of type T, given
-        // the buffer position and length.
-#if ENABLE_SPAN_T && UNSAFE_BYTEBUFFER
+        // the buffer position and length.#if ENABLE_SPAN_T && UNSAFE_BYTEBUFFER
         public T[] ToArray<T>(int pos, int len)
             where T : struct
         {
             AssertOffsetAndLength(pos, len);
-            return MemoryMarshal.Cast<byte, T>(_buffer.ReadOnlySpan.Slice(pos)).Slice(0, len).ToArray();
+            if (len % SizeOf<T>() != 0)
+            {
+                throw new ArgumentException("len must be a multiple of SizeOf<T>()");
+            }
+            return MemoryMarshal.Cast<byte, T>(_buffer.ReadOnlySpan.Slice(pos, len)).ToArray();
         }
 #else
         public T[] ToArray<T>(int pos, int len)
             where T : struct
         {
             AssertOffsetAndLength(pos, len);
-            T[] arr = new T[len];
-            Buffer.BlockCopy(_buffer.Buffer, pos, arr, 0, ArraySize(arr));
-            return arr;
+            if (len % SizeOf<T>() != 0)
+            {
+                throw new ArgumentException("len must be a multiple of SizeOf<T>()");
+            }
+            var array = new T[len / SizeOf<T>()];
+            Buffer.BlockCopy(_buffer.Buffer, pos, array, 0, len);
+            return array;
         }
 #endif
 
+#if ENABLE_SPAN_T && UNSAFE_BYTEBUFFER
         public T[] ToArrayPadded<T>(int pos, int len, int padLeft, int padRight)
             where T : struct
         {
             AssertOffsetAndLength(pos, len);
-            int totalBytes = padLeft + len + padRight;
-            byte[] raw = _buffer.Buffer;
-            T[] arr = new T[totalBytes];
-            Buffer.BlockCopy(raw, pos, arr, padLeft, len);
-            return arr;
+            var bytes = padLeft + len + padRight;
+            if (bytes % SizeOf<T>() != 0)
+            {
+                throw new ArgumentException("bytes must be a multiple of SizeOf<T>()");
+            }
+            var array = new T[bytes / SizeOf<T>()];
+            _buffer.ReadOnlySpan.Slice(pos, len).CopyTo(MemoryMarshal.AsBytes(array.AsSpan()).Slice(padLeft));
+            return array;
         }
+#else
+        public T[] ToArrayPadded<T>(int pos, int len, int padLeft, int padRight)
+            where T : struct
+        {
+            AssertOffsetAndLength(pos, len);
+            var bytes = padLeft + len + padRight;
+            if (bytes % SizeOf<T>() != 0)
+            {
+                throw new ArgumentException("bytes must be a multiple of SizeOf<T>()");
+            }
+            var array = new T[bytes / SizeOf<T>()];
+            Buffer.BlockCopy(_buffer.Buffer, pos, array, padLeft, len);
+            return array;
+        }
+#endif
 
         public byte[] ToSizedArrayPadded(int padLeft, int padRight)
         {
